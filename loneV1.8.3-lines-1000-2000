@@ -1,0 +1,997 @@
+
+thread.create(function()
+    local ai=game.Workspace:FindFirstChild("AI"); local new={}
+    if ai then
+        for _,m in ipairs(ai:GetChildren()) do
+            local col=NPC_NAMES[m.Name] if not col then goto nsk end
+            local hum=m:FindFirstChildWhichIsA("Humanoid")
+            if hum then local ok,hp=pcall(function() return hum.Health end) if ok and hp<=0 then goto nsk end end
+            local torso=m:FindFirstChild("UpperTorso",true) or m:FindFirstChild("HumanoidRootPart",true)
+            if not torso then goto nsk end
+            local head=m:FindFirstChild("Head",true)
+            local bones={}
+            for _,pr in ipairs(NPC_BONE_PAIRS) do
+                local a=m:FindFirstChild(pr[1],true); local b=m:FindFirstChild(pr[2],true)
+                if a and b then table.insert(bones,{a,b}) end
+            end
+            table.insert(new,{name=m.Name,color=col,torso=torso,humanoid=hum,
+                head=head,bones=bones,model=m,
+                bounds={
+                    Head=head, UpperTorso=torso,
+                    LeftFoot=m:FindFirstChild("LeftFoot",true),
+                    RightFoot=m:FindFirstChild("RightFoot",true),
+                }})
+            ::nsk::
+        end
+    end
+    npc_cache=new
+end,500)
+
+thread.create(function()
+    local new={}
+    local ai=game.Workspace:FindFirstChild("AI")
+    if ai then
+        for _,m in ipairs(ai:GetChildren()) do
+            if BOSS_SET[m.Name] then
+                local hum=m:FindFirstChildWhichIsA("Humanoid")
+                local hp,maxhp=0,100
+                if hum then
+                    local ok1,v1=pcall(function() return hum.Health end)
+                    local ok2,v2=pcall(function() return hum.MaxHealth end)
+                    if ok1 then hp=v1 end; if ok2 then maxhp=v2 end
+                end
+                if maxhp<=0 then maxhp=100 end
+                local pct=math.floor((hp/maxhp)*100)
+                local col=pct>60 and{0.2,1,0.45,1} or pct>25 and{1,0.8,0.1,1} or{1,0.3,0.3,1}
+                table.insert(new,{text="  "..m.Name.."  "..pct.."%  ("..math.floor(hp)..")",col=col})
+            end
+        end
+    end
+    boss_cache=new
+end,500)
+
+thread.create(function()
+    local found={}
+    local ok1,ps=pcall(function() return game.Players end)
+    if ok1 and ps then
+        local ok2,list=pcall(function() return ps:GetPlayers() end)
+        if ok2 and list then
+            for _,p in ipairs(list) do
+                if mod_set[p.Name:lower()] then table.insert(found,p.Name) end
+            end
+        end
+    end
+    if #found==0 then
+        local pf=game.Workspace:FindFirstChild("Players")
+        if pf then
+            for _,p in ipairs(pf:GetChildren()) do
+                if mod_set[p.Name:lower()] then table.insert(found,p.Name) end
+            end
+        end
+    end
+    detected_mods=found
+end,3000)
+
+thread.create(function()
+    local nodes=game.Workspace:FindFirstChild("Resources") if not nodes then return end
+    local new={}
+    for _,v in ipairs(nodes:GetChildren()) do if v:FindFirstChild("3") then table.insert(new,v) end end
+    OresT=new
+end,5000)
+
+thread.create(function()
+    local new={}; local dp=game.Workspace:FindFirstChild("DroppedPacks")
+    if dp then
+        for _,v in ipairs(dp:GetChildren()) do
+            if v.Name=="Backpack" then
+                local cube=v:FindFirstChild("Cube") if cube then table.insert(new,cube) end
+            end
+        end
+    end
+    corpse_cache=new
+end,2000)
+
+thread.create(function()
+    local new={}; local off=game.Workspace:FindFirstChild("OfflinePlayers")
+    if off then
+        for _,folder in ipairs(off:GetChildren()) do
+            local slm=folder:FindFirstChild("Sleeper") if not slm then goto ssl end
+            local head=slm:FindFirstChild("Head") if not head then goto ssl end
+            local name=folder.Name
+            local nt=slm:FindFirstChild("Nametag")
+            if nt then local tl=nt:FindFirstChild("TextLabel") if tl and tl.Text~="" then name=tl.Text end end
+            table.insert(new,{head=head,name=name})
+            ::ssl::
+        end
+    end
+    sleeper_cache=new
+end,3000)
+
+-- World cache
+thread.create(function()
+    local new={}; local dedup={}
+    local function is_valid_and_visible(part)
+        if not part or not utility.is_valid(part) then return false end
+        if not (part:IsA("BasePart") or part:IsA("MeshPart")) then return false end
+        if part.Transparency and part.Transparency>0.7 then return false end
+        if part.Size and part.Size.Magnitude<0.4 then return false end
+        return true
+    end
+    local function get_any_part(model)
+        if not model or not utility.is_valid(model) then return nil end
+        local fp=model:FindFirstChild("FastPrimaryPart",true)
+        if fp and is_valid_and_visible(fp) then return fp end
+        for _,p in ipairs(model:GetDescendants()) do
+            if is_valid_and_visible(p) then return p end
+        end
+        return nil
+    end
+    local function add(kind,key,label,model)
+        if not model then return end
+        local p=get_any_part(model) if not p then return end
+        local uid=model.Name.."_"..tostring(p.Position)
+        if dedup[uid] then return end; dedup[uid]=true
+        table.insert(new,{kind=kind,key=key,label=label,part=p})
+    end
+    local lf=game.Workspace:FindFirstChild("LootCrates")
+    if lf then
+        for _,crate in ipairs(lf:GetChildren()) do
+            if utility.is_valid(crate) then
+                local cname=crate.Name
+                for _,def in ipairs(CRATE_DEFS) do
+                    for _,n in ipairs(def.names) do
+                        if cname==n or cname:find(n,1,true) then add("crate",def.key,def.label,crate); break end
+                    end
+                end
+            end
+        end
+    end
+    local df=game.Workspace:FindFirstChild("Dropped")
+    if df then
+        for _,item in ipairs(df:GetChildren()) do
+            if utility.is_valid(item) then
+                local p=find_part(item)
+                if p then local lbl=item.Name if #lbl>20 then lbl=lbl:sub(1,20).."..." end add("drop","drop_items",lbl,item) end
+            end
+        end
+    end
+    local packs=game.Workspace:FindFirstChild("DroppedPacks")
+    if packs then
+        for _,pack in ipairs(packs:GetChildren()) do
+            if utility.is_valid(pack) and pack.Name~="Backpack" then
+                local pp=any_part(pack)
+                if pp then local lbl=pack.Name if #lbl>20 then lbl=lbl:sub(1,20).."..." end add("backpack","drop_backpacks",lbl,pp) end
+            end
+        end
+    end
+    world_cache=new
+end,5000)
+
+-- Diesel barrel cache
+thread.create(function()
+    local new={}
+    local folder=game.Workspace:FindFirstChild("DieselBarrels") or game.Workspace:FindFirstChild("DieselBarrelSpawns")
+    if folder then
+        for _,barrel in ipairs(folder:GetChildren()) do
+            if barrel.Name:find("Diesel") or barrel.Name:find("Barrel") then
+                local mesh=barrel:FindFirstChild("Mesh") or barrel:FindFirstChildWhichIsA("BasePart")
+                if mesh and utility.is_valid(mesh) then table.insert(new,mesh) end
+            end
+        end
+    end
+    diesel_cache=new
+end,2000)
+
+-- Armor cache
+thread.create(function()
+    local lp=entity.get_local_player() if not lp then return end
+    local pf=game.Workspace:FindFirstChild("Players") if not pf then return end
+    local new={}
+    for _,v in ipairs(pf:GetChildren()) do
+        if v.Name==lp.name then goto ask end
+        if not utility.is_valid(v) then goto ask end
+        local found={}
+        local ok,desc=pcall(function() return v:GetDescendants() end)
+        if ok and desc then
+            for _,inst in ipairs(desc) do
+                if inst:IsA("BasePart") then
+                    local sigs=ARMOR_LOOKUP[inst.Name]
+                    if sigs then
+                        local ok2,sz=pcall(function() return inst.Size end)
+                        if ok2 and sz then
+                            for _,sig in ipairs(sigs) do
+                                if (sz-sig.size).Magnitude<0.001 then found[sig.label]=true; break end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        for modelName,label in pairs(ARMOR_MODEL_NAMES) do
+            local m=v:FindFirstChild(modelName)
+            if m and (m:IsA("Model") or m:IsA("Folder")) then
+                local hasPart=false
+                for _,p in ipairs(m:GetDescendants()) do if p:IsA("BasePart") then hasPart=true; break end end
+                if hasPart then found[label]=true end
+            end
+        end
+        local parts={}
+        for lbl in pairs(found) do table.insert(parts,lbl) end
+        new[v.Name]=#parts>0 and table.concat(parts," | ") or ""
+        ::ask::
+    end
+    armor_cache=new
+end,1500)
+
+-- Auto gun detect
+thread.create(function()
+    local lp=entity.get_local_player() if not lp then return end
+    local found_name=nil
+    local cam=game.Workspace:FindFirstChild("Camera")
+    local vm=cam and cam:FindFirstChild("Viewmodel")
+    if vm then
+        local ok,ch=pcall(function() return vm:GetChildren() end)
+        if ok and ch then
+            for gn,sig in pairs(GUNST) do
+                for _,inst in ipairs(ch) do
+                    if inst.Name==sig.part then
+                        local ok2,sz=pcall(function() return inst.Size end)
+                        if ok2 and sz==sig.size then found_name=gn; break end
+                    end
+                end
+                if found_name then break end
+            end
+        end
+    end
+    if not found_name then
+        local pf=game.Workspace:FindFirstChild("Players")
+        if pf then
+            local plr=pf:FindFirstChild(lp.name)
+            if plr then local wm=plr:FindFirstChild("Worldmodel") if wm then found_name=DetectGun(wm) end end
+        end
+    end
+    if found_name then
+        local preset=GUN_PRESETS[found_name]
+        if preset and found_name~=auto_gun_name then
+            auto_gun_name=found_name
+            if menu.get("auto_pred") then
+                menu.set("BulletVelocity",preset.bv)
+                menu.set("GravityOverride",preset.bd)
+                notify("Auto: "..found_name,{0.3,1,0.6,1},"A",12,2000)
+            end
+        end
+    else auto_gun_name="" end
+end,300)
+
+menu.add_tab("LoneScript","L","full")
+
+menu.add_group("LoneScript","Player ESP")
+menu.add_checkbox("LoneScript","Player ESP","enableesp","Enable Player ESP",false)
+menu.add_checkbox("LoneScript","Player ESP","PlayerBox","Box",false,{parent="enableesp",colorpicker={1,0,0,1}})
+menu.add_checkbox("LoneScript","Player ESP","Playername","Name",false,{parent="enableesp",colorpicker={1,0,0,1}})
+menu.add_checkbox("LoneScript","Player ESP","PlayerHealth","Health Bar",false,{parent="enableesp"})
+menu.add_colorpicker("LoneScript","Player ESP","healthbar_bg_color","Health Bar BG",{0,0,0,0.55},{parent="PlayerHealth"})
+menu.add_checkbox("LoneScript","Player ESP","PlayerWeapon","Weapon",false,{parent="enableesp",colorpicker={1,1,1,1}})
+menu.add_checkbox("LoneScript","Player ESP","PlayerDistance","Distance",false,{parent="enableesp",colorpicker={1,0,0,1}})
+menu.add_checkbox("LoneScript","Player ESP","PlayerSkeleton","Skeleton",false,{parent="enableesp",colorpicker={1,0,0,1}})
+menu.add_slider_int("LoneScript","Player ESP","SkeletonDistance","Skeleton Distance",50,3000,300,{parent="PlayerSkeleton"})
+menu.add_checkbox("LoneScript","Player ESP","armor_esp","Armor ESP",false,{parent="enableesp",colorpicker={0.4,0.8,1,1}})
+menu.add_separator("LoneScript","Player ESP")
+menu.add_slider_int("LoneScript","Player ESP","esp_max_dist","ESP Max Distance",100,3000,1000)
+menu.add_slider_float("LoneScript","Player ESP","esp_min_scale","ESP Min Scale",0.1,0.9,0.35)
+
+menu.add_group("LoneScript","NPC ESP",0,true)
+menu.add_checkbox("LoneScript","NPC ESP","npc_esp_enabled","Enable NPC ESP",false)
+menu.add_checkbox("LoneScript","NPC ESP","npc_box","NPC Box",true,{parent="npc_esp_enabled",colorpicker={0,1,0.8,1}})
+menu.add_checkbox("LoneScript","NPC ESP","npc_name","NPC Name",true,{parent="npc_esp_enabled",colorpicker={1,1,1,1}})
+menu.add_checkbox("LoneScript","NPC ESP","npc_health","NPC Health Bar",true,{parent="npc_esp_enabled"})
+menu.add_checkbox("LoneScript","NPC ESP","npc_distance","NPC Distance",true,{parent="npc_esp_enabled",colorpicker={0.8,0.8,0.8,1}})
+menu.add_checkbox("LoneScript","NPC ESP","npc_skeleton","NPC Skeleton",false,{parent="npc_esp_enabled",colorpicker={0,1,0.8,1}})
+menu.add_separator("LoneScript","NPC ESP")
+menu.add_checkbox("LoneScript","NPC ESP","raider_esp_enabled","RaiderX ESP",true)
+menu.add_checkbox("LoneScript","NPC ESP","raider_hp","RaiderX Health",true,{parent="raider_esp_enabled"})
+
+menu.add_group("LoneScript","World ESP")
+menu.add_checkbox("LoneScript","World ESP","world_esp_enabled","Enable World ESP",false)
+menu.add_slider_int("LoneScript","World ESP","world_esp_range","Max Distance",0,10000,5000,{parent="world_esp_enabled"})
+menu.add_separator("LoneScript","World ESP")
+menu.add_checkbox("LoneScript","World ESP","sleeper_esp","Sleeper ESP",false,{parent="world_esp_enabled",colorpicker={0.6,0.6,1,1}})
+menu.add_checkbox("LoneScript","World ESP","sleeper_name","Show Name",true,{parent="sleeper_esp"})
+menu.add_slider_int("LoneScript","World ESP","sleeper_distance","Sleeper Distance",100,3000,800,{parent="sleeper_esp"})
+menu.add_separator("LoneScript","World ESP")
+menu.add_checkbox("LoneScript","World ESP","airdrop_esp","Airdrop",false,{parent="world_esp_enabled",colorpicker={1,0.5,0.1,1}})
+menu.add_checkbox("LoneScript","World ESP","airdrop_distance","Airdrop Distance",true,{parent="airdrop_esp"})
+menu.add_separator("LoneScript","World ESP")
+menu.add_checkbox("LoneScript","World ESP","crate_large","Large Crate",true,{parent="world_esp_enabled",colorpicker={0.8,0.6,0.2,1}})
+menu.add_checkbox("LoneScript","World ESP","crate_sntech","SNTech Crate",true,{parent="world_esp_enabled",colorpicker={0.3,0.7,1,1}})
+menu.add_checkbox("LoneScript","World ESP","crate_food","Food Crate",true,{parent="world_esp_enabled",colorpicker={0.2,0.9,0.2,1}})
+menu.add_checkbox("LoneScript","World ESP","crate_vault","Vault",true,{parent="world_esp_enabled",colorpicker={1,0.9,0.1,1}})
+menu.add_checkbox("LoneScript","World ESP","crate_medbag","Medbag",true,{parent="world_esp_enabled",colorpicker={1,0.2,0.2,1}})
+menu.add_checkbox("LoneScript","World ESP","crate_toolbox","Tool Box",true,{parent="world_esp_enabled",colorpicker={0.6,0.4,0.2,1}})
+menu.add_checkbox("LoneScript","World ESP","crate_military","Military Crate",true,{parent="world_esp_enabled",colorpicker={0.5,0.8,0.3,1}})
+menu.add_checkbox("LoneScript","World ESP","crate_raiderx","RaiderX Crate",true,{parent="world_esp_enabled",colorpicker={1,0.4,0.2,1}})
+menu.add_checkbox("LoneScript","World ESP","diesel_barrel_esp","Diesel Barrel",true,{parent="world_esp_enabled",colorpicker={1,0.65,0.1,1}})
+menu.add_separator("LoneScript","World ESP")
+menu.add_checkbox("LoneScript","World ESP","drop_items","Dropped Items",false,{parent="world_esp_enabled",colorpicker={0.9,0.9,0.9,1}})
+menu.add_checkbox("LoneScript","World ESP","drop_backpacks","Backpacks",true,{parent="world_esp_enabled",colorpicker={0.4,0.8,1,1}})
+menu.add_checkbox("LoneScript","World ESP","corpse_esp_enabled","Corpse ESP",false,{parent="world_esp_enabled",colorpicker={1,0.5,0.2,1}})
+
+menu.add_group("LoneScript","Resources",0,true)
+menu.add_checkbox("LoneScript","Resources","enableresourceesp","Enable Resource ESP",false)
+menu.add_slider_int("LoneScript","Resources","ResourceEspDistance","Max Distance",0,1500,500,{parent="enableresourceesp"})
+menu.add_checkbox("LoneScript","Resources","clothesp","Cloth",false,{parent="enableresourceesp",colorpicker={1,0,0,1}})
+menu.add_checkbox("LoneScript","Resources","ironore","Iron Ore",false,{parent="enableresourceesp",colorpicker={1,1,0,1}})
+menu.add_checkbox("LoneScript","Resources","ironoresand","Iron Sand",false,{parent="enableresourceesp",colorpicker={1,0.8,0.3,1}})
+menu.add_checkbox("LoneScript","Resources","copperore","Sulfur Ore",false,{parent="enableresourceesp",colorpicker={1,0.5,0,1}})
+menu.add_checkbox("LoneScript","Resources","copperoresand","Sulfur Sand",false,{parent="enableresourceesp",colorpicker={1,0.6,0.2,1}})
+menu.add_checkbox("LoneScript","Resources","stoneore","Stone Ore",false,{parent="enableresourceesp",colorpicker={0.8,0.8,0.8,1}})
+menu.add_checkbox("LoneScript","Resources","stoneoresand","Stone Sand",false,{parent="enableresourceesp",colorpicker={0.9,0.9,0.6,1}})
+menu.add_checkbox("LoneScript","Resources","WeakPointSizeEnable","WeakPoint Resize",false,{parent="enableresourceesp"})
+menu.add_slider_int("LoneScript","Resources","WeakPointSize","WeakPoint Size",0,5,0,{parent="WeakPointSizeEnable"})
+
+menu.add_group("LoneScript","Aimbot")
+menu.add_checkbox("LoneScript","Aimbot","EnableAimbot","Enable Aimbot",false)
+menu.add_hotkey("LoneScript","Aimbot","AimbotKeybind","Key",0x05,{parent="EnableAimbot",show_mode=true})
+menu.add_combo("LoneScript","Aimbot","BoneTarget","Bone",{
+    "Head","UpperTorso","LowerTorso","LeftUpperArm","LeftLowerArm",
+    "RightUpperArm","RightLowerArm","LeftUpperLeg","LeftLowerLeg","RightUpperLeg","RightLowerLeg",
+},0,{parent="EnableAimbot"})
+menu.add_slider_float("LoneScript","Aimbot","Smoothness","Smoothness",0.1,20.0,5.0,{parent="EnableAimbot"})
+menu.add_colorpicker("LoneScript","Aimbot","AimbotFovColor","FOV Color",{1,0,0,1},{parent="EnableAimbot"})
+menu.add_slider_int("LoneScript","Aimbot","AimbotFov","FOV",0,250,15,{parent="EnableAimbot"})
+menu.add_checkbox("LoneScript","Aimbot","AimbotPrediction","Bullet Prediction",false,{parent="EnableAimbot"})
+menu.add_checkbox("LoneScript","Aimbot","auto_pred","  Auto (from weapon)",false,{parent="AimbotPrediction"})
+menu.add_slider_int("LoneScript","Aimbot","BulletVelocity","Bullet Velocity",50,5000,2000,{parent="AimbotPrediction"})
+menu.add_slider_float("LoneScript","Aimbot","GravityOverride","Bullet Drop",0,500,100,{parent="AimbotPrediction"})
+menu.add_separator("LoneScript","Aimbot")
+menu.add_checkbox("LoneScript","Aimbot","EnableAimbotNpc","NPC Aimbot",false,{parent="EnableAimbot"})
+menu.add_hotkey("LoneScript","Aimbot","AimbotKeybindNpc","NPC Key",0x06,{parent="EnableAimbotNpc",show_mode=true})
+menu.add_checkbox("LoneScript","Aimbot","EnableAimbotRaider","RaiderX Aimbot",false,{parent="EnableAimbot"})
+menu.add_hotkey("LoneScript","Aimbot","AimbotKeybindRaider","RaiderX Key",0x04,{parent="EnableAimbotRaider",show_mode=true})
+menu.add_separator("LoneScript","Aimbot")
+menu.add_checkbox("LoneScript","Aimbot","trig_enabled","Triggerbot",false,{parent="EnableAimbot"})
+menu.add_hotkey("LoneScript","Aimbot","trig_key","Trigger Key",0x56,{parent="trig_enabled",show_mode=true})
+menu.add_slider_int("LoneScript","Aimbot","trig_fov","Trigger FOV",1,60,15,{parent="trig_enabled"})
+menu.add_slider_int("LoneScript","Aimbot","trig_delay","Delay (ms)",0,200,40,{parent="trig_enabled"})
+menu.add_checkbox("LoneScript","Aimbot","trig_wallcheck","Wall Check",true,{parent="trig_enabled"})
+menu.add_checkbox("LoneScript","Aimbot","trig_players","Players",true,{parent="trig_enabled"})
+menu.add_checkbox("LoneScript","Aimbot","trig_npcs","NPCs",true,{parent="trig_enabled"})
+
+menu.add_group("LoneScript","Misc",0,true)
+
+menu.add_checkbox("LoneScript","Misc","enablehitbox","Player Hitbox",false)
+menu.add_combo("LoneScript","Misc","HitboxPart","Part",{"Body","Head"},0,{parent="enablehitbox"})
+menu.add_slider_float("LoneScript","Misc","HitboxSize","Size",1,50,3,{parent="enablehitbox"})
+menu.add_slider_float("LoneScript","Misc","HitboxTransparency","Transparency",0,1,0.5,{parent="enablehitbox"})
+menu.add_checkbox("LoneScript","Misc","hitbox_adaptive","Adaptive Size (dist-based)",false,{parent="enablehitbox"})
+menu.add_slider_int("LoneScript","Misc","hitbox_min_dist","Min Dist (max size)",5,100,15,{parent="hitbox_adaptive"})
+menu.add_slider_int("LoneScript","Misc","hitbox_max_dist","Max Dist (min size)",50,500,150,{parent="hitbox_adaptive"})
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","npc_hitbox_enabled","NPC Hitbox",false)
+menu.add_combo("LoneScript","Misc","npc_hitbox_part","NPC Part",{"Head","Torso","Head + Torso"},2,{parent="npc_hitbox_enabled"})
+menu.add_slider_float("LoneScript","Misc","npc_hitbox_size","NPC Size",1,20,3,{parent="npc_hitbox_enabled"})
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","boss_hitbox_enabled","Boss Hitbox (Akira/Kyron/Reika)",false)
+menu.add_slider_float("LoneScript","Misc","boss_head_size","Boss Head Size",1,30,8,{parent="boss_hitbox_enabled"})
+menu.add_slider_float("LoneScript","Misc","boss_body_size","Boss Body Size",1,30,10,{parent="boss_hitbox_enabled"})
+menu.add_slider_float("LoneScript","Misc","boss_hitbox_trans","Boss Transparency",0,1,0.4,{parent="boss_hitbox_enabled"})
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","raiderx_hitbox","RaiderX Hitbox",false)
+menu.add_slider_float("LoneScript","Misc","raiderx_hitbox_size","RaiderX Size",10,1000,180,{parent="raiderx_hitbox"})
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","autofire_enabled","Auto-Fire (semi-auto)",false)
+menu.add_hotkey("LoneScript","Misc","autofire_key","Auto-Fire Key",0x05,{parent="autofire_enabled",show_mode=true})
+menu.add_slider_int("LoneScript","Misc","autofire_delay","Fire Delay (ms)",10,200,80,{parent="autofire_enabled"})
+menu.add_separator("LoneScript","Misc")
+menu.add_checkbox("LoneScript","Misc","show_mod_tracker","Moderator Tracker",true)
+menu.add_checkbox("LoneScript","Misc","show_boss_tracker","Boss Tracker",true)
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","vm_enabled","Arm Transparency",false)
+menu.add_slider_float("LoneScript","Misc","vm_trans","Transparency",0.0,1.0,0.5,{parent="vm_enabled"})
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","hit_notifier","Hit Notifier",false)
+menu.add_checkbox("LoneScript","Misc","hitmarker_enabled","Hitmarker",false,{colorpicker={1,1,1,1}})
+menu.add_slider_int("LoneScript","Misc","hitmarker_size","Hitmarker Size",3,30,8,{parent="hitmarker_enabled"})
+menu.add_slider_int("LoneScript","Misc","hitmarker_dur","Duration (ms)",100,2000,500,{parent="hitmarker_enabled"})
+menu.add_checkbox("LoneScript","Misc","bullet_tracer_enabled","Bullet Tracer",false,{colorpicker={1,0.6,0.2,1}})
+menu.add_slider_float("LoneScript","Misc","bullet_tracer_lifetime","Tracer Lifetime (s)",0.1,3.0,0.6,{parent="bullet_tracer_enabled"})
+menu.add_slider_int("LoneScript","Misc","bullet_tracer_thick","Tracer Thickness",1,5,2,{parent="bullet_tracer_enabled"})
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","offscreen_arrows","Offscreen Arrows",false,{colorpicker={1,0.3,0.3,1}})
+menu.add_slider_int("LoneScript","Misc","offscreen_radius","Arrow Radius",50,400,150,{parent="offscreen_arrows"})
+menu.add_slider_int("LoneScript","Misc","offscreen_size","Arrow Size",5,40,12,{parent="offscreen_arrows"})
+menu.add_checkbox("LoneScript","Misc","offscreen_dist","Show Distance",true,{parent="offscreen_arrows"})
+menu.add_checkbox("LoneScript","Misc","offscreen_pulse","Pulse Effect",true,{parent="offscreen_arrows"})
+menu.add_separator("LoneScript","Misc")
+
+menu.add_checkbox("LoneScript","Misc","local_tracer","Local Trail",false,{colorpicker={0.2,0.8,1,1}})
+menu.add_slider_int("LoneScript","Misc","local_tracer_len","Trail Length",10,200,50,{parent="local_tracer"})
+menu.add_slider_int("LoneScript","Misc","local_tracer_thick","Trail Thickness",1,5,2,{parent="local_tracer"})
+menu.add_slider_int("LoneScript","Misc","local_tracer_fade","Fade Delay (s)",1,15,4,{parent="local_tracer"})
+
+menu.add_group("LoneScript","Config")
+menu.add_combo("LoneScript","Config","config_slot","Slot",{"Slot 1","Slot 2","Slot 3","Slot 4","Slot 5"},0)
+menu.add_button("LoneScript","Config","btn_save","Save Config",function() save_config(menu.get("config_slot")+1) end)
+menu.add_button("LoneScript","Config","btn_load","Load Config",function() load_config(menu.get("config_slot")+1) end)
+menu.add_button("LoneScript","Config","btn_reset","Reset Default",function() reset_config() end)
+
+print("=== LoneScript v1.15 loaded ===")
+
+local lockedTarget,lockedNpc,lockedRaider=nil,nil,nil
+local last_shot=0
+local autofire_last=0
+
+-- ================================================================
+-- ON FRAME
+-- ================================================================
+function on_frame()
+    local lp=entity.get_local_player() if not lp then return end
+    local localName=lp.name
+    local ok0,lpPos=pcall(function() return lp.position end)
+    if not ok0 then return end
+    local lpx,lpy,lpz=lpPos.x,lpPos.y,lpPos.z
+
+    local espOn  = menu.get("enableesp")
+    local skelOn = espOn and menu.get("PlayerSkeleton")
+    local boxOn  = espOn and menu.get("PlayerBox")
+    local nmOn   = espOn and menu.get("Playername")
+    local hpOn   = espOn and menu.get("PlayerHealth")
+    local dstOn  = espOn and menu.get("PlayerDistance")
+    local wpnOn  = espOn and menu.get("PlayerWeapon")
+    local armOn  = espOn and menu.get("armor_esp")
+    local armCol = armOn and menu.get_color("armor_esp") or {0.4,0.8,1,1}
+    local skelCol= menu.get_color("PlayerSkeleton") or {1,0,0,1}
+    local hpBgCol= menu.get_color("healthbar_bg_color") or {0,0,0,0.55}
+    local slpOn  = menu.get("sleeper_esp")
+    local slpNm  = slpOn and menu.get("sleeper_name")
+    local slpDst = slpOn and menu.get("sleeper_distance") or 800
+    local slpCol = slpOn and menu.get_color("sleeper_esp") or {0.6,0.6,1,1}
+    local npcOn  = menu.get("npc_esp_enabled")
+    local nBxOn  = npcOn and menu.get("npc_box")
+    local nNmOn  = npcOn and menu.get("npc_name")
+    local nHpOn  = npcOn and menu.get("npc_health")
+    local nDsOn  = npcOn and menu.get("npc_distance")
+    local nSkOn  = npcOn and menu.get("npc_skeleton")
+    local nBxCol = nBxOn and menu.get_color("npc_box")      or {0,1,0.8,1}
+    local nNmCol = nNmOn and menu.get_color("npc_name")     or {1,1,1,1}
+    local nDsCol = nDsOn and menu.get_color("npc_distance") or {0.8,0.8,0.8,1}
+    local nSkCol = nSkOn and menu.get_color("npc_skeleton") or {0,1,0.8,1}
+    local rdOn   = menu.get("raider_esp_enabled")
+    local rdHp   = rdOn and menu.get("raider_hp")
+    local wOn    = menu.get("world_esp_enabled")
+    local wRange = wOn and menu.get("world_esp_range") or 5000
+    local resOn  = menu.get("enableresourceesp")
+    local resRng = resOn and menu.get("ResourceEspDistance") or 0
+    local wpSzOn = resOn and menu.get("WeakPointSizeEnable")
+    local wpSz   = wpSzOn and menu.get("WeakPointSize") or 0
+    local aimOn  = menu.get("EnableAimbot")
+    local nAimOn = aimOn and menu.get("EnableAimbotNpc")
+    local rAimOn = aimOn and menu.get("EnableAimbotRaider")
+    local trigOn = aimOn and menu.get("trig_enabled")
+    local boxCol = boxOn and menu.get_color("PlayerBox")    or {1,0,0,1}
+    local nmCol  = nmOn  and menu.get_color("Playername")   or {1,1,1,1}
+    local wpnCol = wpnOn and menu.get_color("PlayerWeapon") or {1,1,1,1}
+    local Fov    = menu.get("AimbotFov")
+    local FovCol = menu.get_color("AimbotFovColor")
+    local Smooth = menu.get("Smoothness")
+    local Key    = menu.get_key("AimbotKeybind")
+    local KeyNpc = menu.get_key("AimbotKeybindNpc")
+    local KeyRd  = menu.get_key("AimbotKeybindRaider")
+    local Bone   = BONE_ITEMS[menu.get("BoneTarget")+1]
+    local usePrd = menu.get("AimbotPrediction")
+    local bv     = menu.get("BulletVelocity")
+    local bd     = menu.get("GravityOverride")
+    local mx,my  = utility.get_mouse_pos()
+    local camPos = camera.get_position()
+    local lmbDn  = input.is_key_down(0x01)
+    local esp_max_d  = menu.get("esp_max_dist") or 1000
+    local esp_min_sc = menu.get("esp_min_scale") or 0.35
+
+    -- ── Auto-Fire ────────────────────────────────────────────────
+    if menu.get("autofire_enabled") then
+        local afKey=menu.get_key("autofire_key")
+        if afKey and afKey>0 and input.is_key_down(afKey) then
+            local gun=get_held_gun_name()
+            if gun and SEMI_AUTO_GUNS[gun] then
+                local delay=menu.get("autofire_delay") or 80
+                local t=now()
+                if t-autofire_last>=delay then utility.mouse_click("left"); autofire_last=t end
+            end
+        end
+    end
+
+    -- ── Hitbox Players (адаптивный размер по дистанции) ───────────
+    if menu.get("enablehitbox") then
+        local hbPart = menu.get("HitboxPart")==0 and "Body" or "Head"
+        local hbSz   = menu.get("HitboxSize")
+        local hbTr   = menu.get("HitboxTransparency")
+        local adaptive  = menu.get("hitbox_adaptive")
+        local adMinDist = menu.get("hitbox_min_dist") or 15
+        local adMaxDist = menu.get("hitbox_max_dist") or 150
+
+        for _,pc in pairs(player_cache) do
+            if pc.hum and utility.is_valid(pc.hum) then
+                local ok2,hp=pcall(function() return pc.hum.Health end)
+                if ok2 and hp>0 then
+                    local finalSz = hbSz
+                    if adaptive then
+                        local dist = pc.dist or adMaxDist
+                        local t = math.max(0, math.min(1, (dist - adMinDist) / math.max(1, adMaxDist - adMinDist)))
+                        finalSz = math.max(1, lerp(1.0, hbSz, t))
+                    end
+                    local part = hbPart=="Body" and pc.torso or pc.head
+                    apply_hitbox_cached(hb_player_cache, part, finalSz, hbTr)
+                end
+            end
+        end
+    else
+        clean_hitbox_cache(hb_player_cache)
+    end
+
+    -- ── Hitbox NPCs ──────────────────────────────────────────────
+    if menu.get("npc_hitbox_enabled") then
+        local nhSz=menu.get("npc_hitbox_size"); local nhPart=menu.get("npc_hitbox_part")
+        for _,npc in ipairs(npc_cache) do
+            if utility.is_valid(npc.torso) and npc.humanoid and utility.is_valid(npc.humanoid) then
+                local ok2,hp=pcall(function() return npc.humanoid.Health end)
+                if ok2 and hp>0 then
+                    if (nhPart==0 or nhPart==2) and npc.head and utility.is_valid(npc.head) then
+                        apply_hitbox_cached(hb_npc_cache, npc.head, nhSz)
+                    end
+                    if nhPart==1 or nhPart==2 then
+                        apply_hitbox_cached(hb_npc_cache, npc.torso, nhSz*1.5)
+                    end
+                end
+            end
+        end
+    else
+        clean_hitbox_cache(hb_npc_cache)
+    end
+
+    -- ── Boss Hitbox ──────────────────────────────────────────────
+    run_boss_hitbox()
+
+    -- ── Hitbox RaiderX ───────────────────────────────────────────
+    if menu.get("raiderx_hitbox") then
+        local rx=game.Workspace:FindFirstChild("ActiveRaiderX")
+        if rx then
+            local rsz=menu.get("raiderx_hitbox_size")
+            local ok,desc=pcall(function() return rx:GetDescendants() end)
+            if ok and desc then
+                for _,p in ipairs(desc) do
+                    if p:IsA("BasePart") then
+                        apply_hitbox_cached(hb_raider_cache, p, rsz)
+                    end
+                end
+            end
+        end
+    else
+        clean_hitbox_cache(hb_raider_cache)
+    end
+
+    -- ── Skeleton ESP ─────────────────────────────────────────────
+    if skelOn then
+        for _,bones in pairs(bone_cache) do
+            if not bones.UpperTorso or not utility.is_valid(bones.UpperTorso) then goto sp end
+            for _,pr in ipairs(BONE_PAIRS) do
+                local a,b=bones[pr[1]],bones[pr[2]]
+                if not a or not b then goto spp end
+                local ok2,ap=pcall(function() return a.Position end)
+                local ok3,bp=pcall(function() return b.Position end)
+                if ok2 and ok3 then
+                    local ax,ay,av=utility.WorldToScreen(ap.X,ap.Y,ap.Z)
+                    local bx2,by2,bv2=utility.WorldToScreen(bp.X,bp.Y,bp.Z)
+                    if av and bv2 then draw.line(ax,ay,bx2,by2,skelCol,1.5) end
+                end
+                ::spp::
+            end
+            ::sp::
+        end
+    end
+
+    -- ── NPC ESP — get_screen_bounds_cached, без рекурсивного поиска ─
+    if npcOn then
+        for _,npc in ipairs(npc_cache) do
+            if not utility.is_valid(npc.model) then goto nsk end
+            if not utility.is_valid(npc.torso) then goto nsk end
+            local tp=safe_pos(npc.torso)
+            local dist=tp and d3(lpx,lpy,lpz,tp.X,tp.Y,tp.Z) or 0
+            local x,y,w,h=get_screen_bounds_cached(npc.bounds)
+            if not x then goto nsk end
+            if nBxOn then
+                draw.rect_filled(x-1,y-1,w+2,h+2,{0,0,0,0.3})
+                draw.box(x,y,w,h,nBxCol,1.5)
+            end
+            if nHpOn and npc.humanoid and utility.is_valid(npc.humanoid) then
+                local ok2,hp=pcall(function() return npc.humanoid.Health end)
+                local ok3,mhp=pcall(function() return npc.humanoid.MaxHealth end)
+                if ok2 and ok3 then draw_health_bar_fancy(x-6,y,h,hp,mhp,hpBgCol) end
+            end
+            if nNmOn then
+                local tw=draw.get_text_size(npc.name:upper(),9)
+                draw.rect_filled(x-2,y-13,tw+4,11,{0,0,0,0.45})
+                draw.text(x,y-12,npc.name:upper(),nNmCol,9)
+            end
+            if nDsOn then draw.text(x,y+h+2,"Studs: "..math.floor(dist),nDsCol,9) end
+            if nSkOn then
+                for _,bp2 in ipairs(npc.bones) do
+                    local a,b2=bp2[1],bp2[2]
+                    if utility.is_valid(a) and utility.is_valid(b2) then
+                        local apos=safe_pos(a); local bpos=safe_pos(b2)
+                        if apos and bpos then
+                            local ax2,ay2,av2=utility.WorldToScreen(apos.X,apos.Y,apos.Z)
+                            local bx2,by2,bvv=utility.WorldToScreen(bpos.X,bpos.Y,bpos.Z)
+                            if av2 and bvv then draw.line(ax2,ay2,bx2,by2,nSkCol,1.5) end
+                        end
+                    end
+                end
+            end
+            ::nsk::
+        end
+    end
+
+    -- ── RaiderX ESP ──────────────────────────────────────────────
+    if rdOn then
+        local raider=game.Workspace:FindFirstChild("ActiveRaiderX")
+        if raider then
+            local base=raider:FindFirstChild("Base")
+            if base and base:IsA("BasePart") then
+                local ok2,pos=pcall(function() return base.Position end)
+                if ok2 then
+                    local dist=(lpPos-pos).Magnitude
+                    local sc=smooth_scale(dist,3000,0.4)
+                    local sx,sy,vis=utility.WorldToScreen(pos.X,pos.Y+4,pos.Z)
+                    if vis and sc>0 then
+                        local fsz=math.max(10,math.floor(22*sc))
+                        draw.text(sx,sy-fsz-4,"RAIDER X",{1,0.4,0.2,1},fsz)
+                        draw.text(sx,sy+4,"Studs: "..math.floor(dist),{1,1,1,1},math.max(8,math.floor(14*sc)))
+                        if rdHp then
+                            local info=raider:FindFirstChild("Info")
+                            if info then local hv=info:FindFirstChild("Health")
+                                if hv then
+                                    local hp=math.max(0,hv.Value or 0)
+                                    local bwr=85*sc; local bxr=sx-bwr*0.5; local byr=sy-50*sc
+                                    draw_health_bar_fancy(bxr,byr,bwr,hp,10000,hpBgCol)
+                                    local ht=math.floor(hp).." / 10000"; local tsz=math.max(7,math.floor(10*sc))
+                                    local tw=draw.get_text_size(ht,tsz)
+                                    draw.text(bxr+(bwr-tw)*0.5,byr-tsz-2,ht,{1,1,1,0.95},tsz)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- ── World ESP ────────────────────────────────────────────────
+    if wOn then
+        local airOn  = menu.get("airdrop_esp")
+        local airDst = airOn and menu.get("airdrop_distance")
+        local drpOn  = menu.get("drop_items")
+        local pkOn   = menu.get("drop_backpacks")
+        local airCol = airOn and menu.get_color("airdrop_esp") or {1,0.8,0,1}
+        local drpCol = drpOn and menu.get_color("drop_items")  or {0.9,0.9,0.9,1}
+        local pkCol  = pkOn  and menu.get_color("drop_backpacks") or {0.4,0.8,1,1}
+        local crCols={}
+        for _,k in ipairs(CRATE_KEYS) do if menu.get(k) then crCols[k]=menu.get_color(k) end end
+        local drawn=0
+        for _,obj in ipairs(world_cache) do
+            if drawn>=80 then break end
+            if not obj.part or not utility.is_valid(obj.part) then goto wsk end
+            local ok2,pos=pcall(function() return obj.part.Position end)
+            if not ok2 then goto wsk end
+            local dist=d3(lpx,lpy,lpz,pos.X,pos.Y,pos.Z)
+            if dist>wRange then goto wsk end
+            local col=nil
+            if     obj.kind=="airdrop"  then if not airOn then goto wsk end; col=airCol
+            elseif obj.kind=="crate"    then col=crCols[obj.key]; if not col then goto wsk end
+            elseif obj.kind=="drop"     then if not drpOn then goto wsk end; col=drpCol
+            elseif obj.kind=="backpack" then if not pkOn  then goto wsk end; col=pkCol
+            else goto wsk end
+            local sx,sy,vis=utility.WorldToScreen(pos.X,pos.Y,pos.Z) if not vis then goto wsk end
+            local sc=wscale(dist); local fsz=math.max(8,math.floor(13*sc)); local lbl=obj.label or"?"
+            local tw=draw.get_text_size(lbl,fsz)
+            draw.text(sx-tw*0.5,sy-fsz-6,lbl,col,fsz)
+            local dsz=math.max(7,math.floor(11*sc)); local dstr=math.floor(dist).."m"; local dtw=draw.get_text_size(dstr,dsz)
+            if obj.kind=="airdrop" then
+                if airDst then draw.text(sx-dtw*0.5,sy+4,dstr,{1,1,1,1},dsz) end
+                local bw2,bh=46*sc,22*sc; draw.box(sx-bw2*0.5,sy-bh*0.5,bw2,bh,col,1.5)
+            else
+                draw.text(sx-dtw*0.5,sy+3,dstr,col,dsz)
+            end
+            drawn=drawn+1
+            ::wsk::
+        end
+        if menu.get("corpse_esp_enabled") then
+            local cCol=menu.get_color("corpse_esp_enabled")
+            for _,cube in ipairs(corpse_cache) do
+                if not utility.is_valid(cube) then goto csk end
+                local ok2,cp=pcall(function() return cube.Position end)
+                if not ok2 then goto csk end
+                local dist=d3(lpx,lpy,lpz,cp.X,cp.Y,cp.Z)
+                if dist>wRange then goto csk end
+                local sx,sy,vis=utility.WorldToScreen(cp.X,cp.Y,cp.Z) if not vis then goto csk end
+                local sc=wscale(dist); local fsz=math.max(8,math.floor(13*sc))
+                local lbl="CORPSE"; local tw=draw.get_text_size(lbl,fsz)
+                draw.text(sx-tw*0.5,sy-fsz-6,lbl,cCol,fsz)
+                local dsz=math.max(7,math.floor(11*sc)); local dstr=math.floor(dist).."m"; local dtw=draw.get_text_size(dstr,dsz)
+                draw.text(sx-dtw*0.5,sy+3,dstr,cCol,dsz)
+                ::csk::
+            end
+        end
+        if menu.get("diesel_barrel_esp") then
+            local dCol=menu.get_color("diesel_barrel_esp") or {1,0.65,0.1,1}
+            for _,mesh in ipairs(diesel_cache) do
+                if mesh and utility.is_valid(mesh) then
+                    local ok2,pos=pcall(function() return mesh.Position end)
+                    if not ok2 then goto dsk end
+                    local dist=d3(lpx,lpy,lpz,pos.X,pos.Y,pos.Z)
+                    if dist>wRange then goto dsk end
+                    local sx,sy,vis=utility.WorldToScreen(pos.X,pos.Y+2,pos.Z)
+                    if not vis then goto dsk end
+                    local sc=wscale(dist); local fsz=math.max(8,math.floor(13*sc))
+                    local lbl="Diesel Barrel"; local tw=draw.get_text_size(lbl,fsz)
+                    draw.text(sx-tw*0.5,sy-fsz-6,lbl,dCol,fsz)
+                    local dsz=math.max(7,math.floor(11*sc)); local dstr=math.floor(dist).."m"
+                    local dtw=draw.get_text_size(dstr,dsz)
+                    draw.text(sx-dtw*0.5,sy+3,dstr,dCol,dsz)
+                    ::dsk::
+                end
+            end
+        end
+    end
+
+    -- ── Sleeper ESP ──────────────────────────────────────────────
+    if slpOn then
+        for _,s in ipairs(sleeper_cache) do
+            if not utility.is_valid(s.head) then goto slsk end
+            local hp=safe_pos(s.head) if not hp then goto slsk end
+            local dist=d3(lpx,lpy,lpz,hp.X,hp.Y,hp.Z)
+            if dist>slpDst then goto slsk end
+            local sx,sy,vis=utility.WorldToScreen(hp.X,hp.Y+2,hp.Z) if not vis then goto slsk end
+            local sc=smooth_scale(dist,slpDst,0.5)
+            if sc<=0 then goto slsk end
+            local fsz=math.max(9,math.floor(13*sc))
+            local lbl=slpNm and s.name or "SLEEPER"
+            if #lbl>18 then lbl=lbl:sub(1,15).."..." end
+            local fullLbl="[SLEEPER] "..lbl; local tw=draw.get_text_size(fullLbl,fsz)
+            draw.rect_filled(sx-tw*0.5-4,sy-fsz-14,tw+8,fsz+6,{0,0,0,0.5})
+            draw.text(sx-tw*0.5,sy-fsz-12,fullLbl,slpCol,fsz)
+            local nsz=math.max(7,math.floor(11*sc)); local dstr=math.floor(dist).."m"; local dtw=draw.get_text_size(dstr,nsz)
+            draw.text(sx-dtw*0.5,sy-3,dstr,{slpCol[1],slpCol[2],slpCol[3],0.8},nsz)
+            ::slsk::
+        end
+    end
+
+    -- ── Player ESP — get_screen_bounds_cached, без рекурсивного поиска ─
+    if espOn then
+        for name,pc in pairs(player_cache) do
+            if not utility.is_valid(pc.model) then goto cont end
+            if not utility.is_valid(pc.hrp)   then goto cont end
+            if not utility.is_valid(pc.hum)    then goto cont end
+            local dist=pc.dist
+            local sc=smooth_scale(dist,esp_max_d,esp_min_sc)
+            if sc<=0 then goto cont end
+            local x,y,w,h=get_screen_bounds_cached(pc.bounds)
+            if not x then goto cont end
+            if boxOn then
+                draw.rect_filled(x-1,y-1,w+2,h+2,{0,0,0,0.3*sc})
+                draw.box(x,y,w,h,boxCol,math.max(1,1.5*sc))
+            end
+            local fsz=math.max(7,math.floor(9*sc))
+            if nmOn then
+                local tw=draw.get_text_size(name,fsz)
+                draw.rect_filled(x-2,y-fsz-5,tw+4,fsz+2,{0,0,0,0.45*sc})
+                draw.text(x,y-fsz-4,name,nmCol,fsz)
+            end
+            if hpOn then
+                local ok2,hp=pcall(function() return pc.hum.Health end)
+                local ok3,mhp=pcall(function() return pc.hum.MaxHealth end)
+                if ok2 and ok3 then draw_health_bar_fancy(x-6,y,h,hp,mhp,hpBgCol) end
+            end
+            if dstOn then
+                draw.text(x,y+h+2,"Studs: "..math.floor(dist),{boxCol[1],boxCol[2],boxCol[3],0.85},fsz)
+            end
+            local yoff=h+fsz+4
+            if wpnOn and pc.gun then draw.text(x,y+yoff,pc.gun,wpnCol,fsz); yoff=yoff+fsz+2 end
+            if armOn then
+                local armorStr=armor_cache[name] or ""
+                if armorStr~="" then draw.text(x,y+yoff,armorStr,armCol,fsz) end
+            end
+            ::cont::
+        end
+    end
+
+    -- ── Aimbot Players ───────────────────────────────────────────
+    if aimOn then
+        local kd=input.is_key_down(Key); if not kd then lockedTarget=nil end
+        if kd then
+            if lockedTarget and valid_char(lockedTarget) then
+                local bone=lockedTarget:FindFirstChild(Bone)
+                if bone then
+                    local ok2,bp=pcall(function() return bone.Position end)
+                    if ok2 then
+                        local vel=gvel(lockedTarget:FindFirstChild("HumanoidRootPart") or lockedTarget)
+                        local aimPos=usePrd and calc_pred(bp,lpPos,vel) or bp
+                        camera.look_at(aimPos.X,aimPos.Y,aimPos.Z,Smooth)
+                    else lockedTarget=nil end
+                else lockedTarget=nil end
+            else
+                if not lmbDn then
+                    local best,bd2=nil,math.huge
+                    for _,pc in pairs(player_cache) do
+                        if not utility.is_valid(pc.model) then goto ask end
+                        local bone=pc.model:FindFirstChild(Bone)
+                        if bone then
+                            local ok2,bp=pcall(function() return bone.Position end)
+                            if ok2 then
+                                local sx,sy,vis=utility.WorldToScreen(bp.X,bp.Y,bp.Z)
+                                if vis then local d=d2(mx,my,sx,sy) if d<Fov and d<bd2 then bd2=d; best=pc.model end end
+                            end
+                        end
+                        ::ask::
+                    end
+                    lockedTarget=best
+                end
+            end
+        end
+        if usePrd then
+            local info_str=auto_gun_name~="" and ("["..auto_gun_name.."] BV:"..bv.." BD:"..bd) or ("BV:"..bv.." BD:"..bd)
+            local iw=draw.get_text_size(info_str,11)
+            draw.text(mx-iw*0.5,my+Fov+6,info_str,{0.8,0.8,0.8,0.7},11)
+        end
+        draw.circle(mx,my,Fov,FovCol,64,1)
+    end
+
+    -- ── Aimbot NPC ───────────────────────────────────────────────
+    if nAimOn then
+        local kd=input.is_key_down(KeyNpc); if not kd then lockedNpc=nil end
+        if kd then
+            if lockedNpc and valid_char(lockedNpc) then
+                local bone=lockedNpc:FindFirstChild(Bone,true)
+                if bone then
+                    local ok2,bp=pcall(function() return bone.Position end)
+                    if ok2 then
+                        local aimPos=usePrd and calc_pred(bp,lpPos,gvel(lockedNpc)) or bp
+                        camera.look_at(aimPos.X,aimPos.Y,aimPos.Z,Smooth)
+                    else lockedNpc=nil end
+                else lockedNpc=nil end
+            else
+                if not lmbDn then
+                    local best,bd2=nil,math.huge
+                    for _,npc in ipairs(npc_cache) do
+                        if not utility.is_valid(npc.torso) then goto nask end
+                        if npc.humanoid and utility.is_valid(npc.humanoid) then
+                            local ok2,hp=pcall(function() return npc.humanoid.Health end)
+                            if not ok2 or hp<=0 then goto nask end
+                        end
+                        local bone=npc.model:FindFirstChild(Bone,true)
+                        if bone then
+                            local ok2,bp=pcall(function() return bone.Position end)
+                            if ok2 then
+                                local sx,sy,vis=utility.WorldToScreen(bp.X,bp.Y,bp.Z)
+                                if vis then local d=d2(mx,my,sx,sy) if d<Fov and d<bd2 then bd2=d; best=npc.model end end
+                            end
+                        end
+                        ::nask::
+                    end
+                    lockedNpc=best
+                end
+            end
+        end
+    end
+
+    -- ── Aimbot RaiderX ───────────────────────────────────────────
+    if rAimOn then
+        local kd=input.is_key_down(KeyRd); if not kd then lockedRaider=nil end
+        if kd then
+            local raider=game.Workspace:FindFirstChild("ActiveRaiderX")
+            if lockedRaider and utility.is_valid(lockedRaider) then
+                local ok2,pos=pcall(function() return lockedRaider.Position end)
+                if ok2 then
+                    local aim=calc_pred_raider(pos,lpPos,gvel(lockedRaider),bv,bd)
+                    camera.look_at(aim.X,aim.Y,aim.Z,Smooth)
+                else lockedRaider=nil end
+            elseif raider then
+                local best,bestD=nil,math.huge
+                for _,pn in ipairs({"Base","HumanoidRootPart","Turret","Body"}) do
+                    local p=raider:FindFirstChild(pn,true)
+                    if p and p:IsA("BasePart") and utility.is_valid(p) then
+                        local ok2,pos=pcall(function() return p.Position end)
+                        if ok2 then
+                            local sx,sy,vis=utility.WorldToScreen(pos.X,pos.Y,pos.Z)
+                            if vis then local d=d2(mx,my,sx,sy) if d<Fov and d<bestD then bestD=d; best=p end end
+                        end
+                    end
+                end
+                lockedRaider=best
+            end
+        end
+    end
+
+    -- ── Triggerbot ───────────────────────────────────────────────
+    if trigOn then
+        local tk=menu.get_key("trig_key"); local tfov=menu.get("trig_fov")
+        local tdel=menu.get("trig_delay"); local twall=menu.get("trig_wallcheck")
+        local tplr=menu.get("trig_players"); local tnpc=menu.get("trig_npcs")
+        if input.is_key_down(tk) then
+            local bestPos,bestD=nil,math.huge
+            if tplr then
+                for _,pc in pairs(player_cache) do
+                    local bone=pc.head or pc.torso if not bone then goto tc end
+                    local bpos=safe_pos(bone) if not bpos then goto tc end
+                    local sx,sy,vis=utility.WorldToScreen(bpos.X,bpos.Y,bpos.Z)
+                    if not vis then goto tc end
+                    local d=d2(mx,my,sx,sy) if d>tfov or d>=bestD then goto tc end
+                    if twall and not is_vis(camPos,safe_pos(pc.head),safe_pos(pc.torso)) then goto tc end
+                    bestD=d; bestPos=calc_pred(bpos,lpPos,gvel(pc.hrp))
+                    ::tc::
+                end
+            end
+            if tnpc and not bestPos then
+                for _,npc in ipairs(npc_cache) do
+                    if not utility.is_valid(npc.torso) then goto tnsk end
+                    if npc.humanoid and utility.is_valid(npc.humanoid) then
+                        local ok2,hp=pcall(function() return npc.humanoid.Health end)
+                        if not ok2 or hp<=0 then goto tnsk end
+                    end
+                    local bone=npc.head and utility.is_valid(npc.head) and npc.head or npc.torso
+                    if not bone then goto tnsk end
+                    local bonePos=safe_pos(bone) if not bonePos then goto tnsk end
+                    local sx,sy,vis=utility.WorldToScreen(bonePos.X,bonePos.Y,bonePos.Z)
+                    if not vis then goto tnsk end
+                    local d=d2(mx,my,sx,sy) if d>tfov or d>=bestD then goto tnsk end
+                    if twall and not is_vis(camPos,safe_pos(npc.head),safe_pos(npc.torso)) then goto tnsk end
+                    bestD=d; bestPos=calc_pred(bonePos,lpPos,gvel(npc.torso))
+                    ::tnsk::
+                end
+            end
+            if bestPos then
+                local px,py,pv=utility.WorldToScreen(bestPos.X,bestPos.Y,bestPos.Z)
+                if pv then
+                    local dx=(px-mx)*0.65; local dy=(py-my)*0.65
+                    if math.abs(dx)>1 or math.abs(dy)>1 then input.move_mouse(math.floor(dx),math.floor(dy)) end
+                end
+                local nt=now() if nt-last_shot>=tdel then utility.mouse_click("left"); last_shot=nt end
+                draw.circle(mx,my,tfov,{0,1,0,0.95},64,2.5)
+            else draw.circle(mx,my,tfov,{1,0.3,0.3,0.5},64,1.5) end
+        end
+    end
+
+    -- ── Resource ESP ─────────────────────────────────────────────
+    if resOn then
+        if menu.get("clothesp") then
+            local col=menu.get_color("clothesp"); local cf=game.Workspace:FindFirstChild("ClothPlants")
+            if cf then
+                for _,v in ipairs(cf:GetChildren()) do
+                    local prim=v:FindFirstChild("FastPrimaryPart") if not prim then goto clsk end
+                    local ok2,pp=pcall(function() return prim.Position end) if not ok2 then goto clsk end
+                    local dist=d3(lpx,lpy,lpz,pp.X,pp.Y,pp.Z)
+                    if dist<=resRng then
+                        local sc=smooth_scale(dist,resRng,0.4)
+                        local sx,sy,vis=utility.WorldToScreen(pp.X,pp.Y,pp.Z)
+                        if vis and sc>0 then
+                            local fsz=math.max(8,math.floor(14*sc))
+                            draw.text(sx,sy,v.Name,col,fsz)
+                            draw.text(sx,sy+fsz+2,"Studs: "..math.floor(dist),col,math.max(7,math.floor(12*sc)))
+                        end
+                    end
+                    ::clsk::
+                end
+            end
+        end
+        for _,ore in ipairs(OresT) do
+            local prim=ore:FindFirstChild("3") if not prim then goto oresk end
+            local ok2,pp=pcall(function() return prim.Position end) if not ok2 then goto oresk end
+            local dist=d3(lpx,lpy,lpz,pp.X,pp.Y,pp.Z)
+            if dist<=resRng then
+                local key=ORE_KEYS[ore.Name]
+                if key and menu.get(key) then
